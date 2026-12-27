@@ -34,7 +34,11 @@ model Utilisateur {
   photoUrl        String?
   role            String   @default("user")
   scoreReputation Int      @default(0)
+  confirmationsIncident Int @default(0)
+  estAmbassadeurLocal   Boolean @default(false)
   dateCreation    DateTime @default(now())
+  chatCharterVersion    String?
+  chatCharterAcceptedAt DateTime?
 
   googleId                    String?   @unique
   emailVerified               Boolean   @default(true)
@@ -64,6 +68,13 @@ model Utilisateur {
   adressesFavorites AdresseFavorite[]
   relevesTrafic     ReleveTrafic[]
   secousses         SecousseData[]
+  chatMemberships   ChatMember[]
+  chatMessages      ChatMessage[]
+  chatReactions     ChatReaction[]
+  chatReports       ChatReport[]
+  chatModerationActions ChatModerationAction[] @relation("ChatModeratorActions")
+  chatBlocksInitiated ChatBlock[] @relation("ChatBlocker")
+  chatBlocksReceived ChatBlock[] @relation("ChatBlocked")
 }
 
 model PreferencesUtilisateur {
@@ -72,6 +83,12 @@ model PreferencesUtilisateur {
   prioriserRoutesSecu   Boolean     @default(true)
   eviterZonesInondables Boolean     @default(true)
   modeHorsLigneActif    Boolean     @default(false)
+  notificationsCommunaute Boolean   @default(true)
+  silenceDebut          String?
+  silenceFin            String?
+  modeConduiteActif     Boolean     @default(false)
+  modePassagerActif     Boolean     @default(false)
+  masquerReputation     Boolean     @default(false)
   utilisateurId         String      @unique
   utilisateur           Utilisateur @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
 }
@@ -300,4 +317,220 @@ model RefreshToken {
 
   @@index([utilisateurId])
   @@index([expiresAt])
+}
+
+enum ChatChannelType {
+  INCIDENT
+  ZONE
+  HELP
+  CONVOY
+  DIRECT
+}
+
+enum ChatChannelStatus {
+  ACTIVE
+  READ_ONLY
+  LOCKED
+  ARCHIVED
+}
+
+enum ChatMemberRole {
+  MEMBER
+  MODERATOR
+  OWNER
+}
+
+model ChatChannel {
+  id            String             @id @default(uuid())
+  type          ChatChannelType
+  status        ChatChannelStatus  @default(ACTIVE)
+  title         String
+  description   String?
+  incidentId    String?            @unique
+  city          String?
+  quartier      String?
+  centerLat     Float?
+  centerLng     Float?
+  radiusMeters  Int                @default(10000)
+  createdById   String?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  archivedAt    DateTime?
+  lastMessageAt DateTime?
+  expiresAt     DateTime?
+  metadata      Json?
+  messageCount  Int                @default(0)
+  memberCount   Int                @default(0)
+
+  members  ChatMember[]
+  messages ChatMessage[]
+  reports  ChatReport[]
+
+  @@index([type, status])
+  @@index([city, quartier])
+  @@index([lastMessageAt])
+}
+
+model ChatMember {
+  id                   String         @id @default(uuid())
+  channelId            String
+  userId               String
+  role                 ChatMemberRole @default(MEMBER)
+  joinedAt             DateTime       @default(now())
+  lastReadAt           DateTime?
+  mutedUntil           DateTime?
+  notificationsEnabled Boolean        @default(true)
+  channel              ChatChannel    @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  user                 Utilisateur    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([channelId, userId])
+  @@index([userId])
+}
+
+model ChatMessage {
+  id              String        @id @default(uuid())
+  channelId       String
+  authorId        String
+  clientMessageId String?
+  type            String        @default("TEXT")
+  body            String?
+  replyToId       String?
+  status          String        @default("VISIBLE")
+  metadata        Json?
+  createdAt       DateTime      @default(now())
+  editedAt        DateTime?
+  deletedAt       DateTime?
+  channel         ChatChannel   @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  author          Utilisateur   @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  replyTo         ChatMessage?  @relation("ChatMessageReplies", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies         ChatMessage[] @relation("ChatMessageReplies")
+  attachments     ChatAttachment[]
+  reactions       ChatReaction[]
+  reports         ChatReport[]
+
+  @@unique([channelId, clientMessageId])
+  @@index([channelId, createdAt])
+  @@index([authorId, createdAt])
+}
+
+model ChatAttachment {
+  id        String      @id @default(uuid())
+  messageId String
+  type      String      @default("IMAGE")
+  url       String
+  mimeType  String?
+  width     Int?
+  height    Int?
+  size      Int?
+  message   ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+}
+
+model ChatReaction {
+  id        String      @id @default(uuid())
+  messageId String
+  userId    String
+  emoji     String
+  createdAt DateTime    @default(now())
+  message   ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user      Utilisateur @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId, emoji])
+  @@index([userId])
+}
+
+model ChatReport {
+  id           String       @id @default(uuid())
+  channelId    String
+  messageId    String?
+  reporterId   String
+  reason       String
+  details      String?
+  status       String       @default("PENDING")
+  reviewedById String?
+  reviewedAt   DateTime?
+  createdAt    DateTime     @default(now())
+  channel      ChatChannel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  message      ChatMessage? @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  reporter     Utilisateur  @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([channelId])
+  @@index([reporterId])
+}
+
+model ChatModerationAction {
+  id           String      @id @default(uuid())
+  channelId    String?
+  messageId    String?
+  targetUserId String?
+  moderatorId  String
+  action       String
+  reason       String
+  expiresAt    DateTime?
+  metadata     Json?
+  createdAt    DateTime    @default(now())
+  moderator    Utilisateur @relation("ChatModeratorActions", fields: [moderatorId], references: [id], onDelete: Cascade)
+
+  @@index([targetUserId, action, expiresAt])
+  @@index([channelId])
+  @@index([createdAt])
+}
+
+model ChatBlock {
+  id        String      @id @default(uuid())
+  blockerId String
+  blockedId String
+  createdAt DateTime    @default(now())
+  blocker   Utilisateur @relation("ChatBlocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked   Utilisateur @relation("ChatBlocked", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId])
+}
+
+model ChatNotificationDigest {
+  id                 String   @id @default(uuid())
+  userId             String
+  channelId          String
+  kind               String   @default("ZONE")
+  unreadCount        Int      @default(1)
+  latestMessageId    String?
+  latestAuthorPseudo String?
+  latestExcerpt      String?
+  firstMessageAt     DateTime @default(now())
+  lastMessageAt      DateTime @default(now())
+
+  @@unique([userId, channelId, kind])
+  @@index([kind, lastMessageAt])
+  @@index([userId])
+}
+
+model ChatReputationEvent {
+  id        String   @id @default(uuid())
+  userId    String
+  actorId   String?
+  kind      String
+  sourceId  String
+  points    Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@unique([kind, sourceId])
+  @@index([userId, createdAt])
+  @@index([actorId, kind, createdAt])
+}
+
+model ChatAppeal {
+  id             String    @id @default(uuid())
+  userId         String
+  actionId       String    @unique
+  message        String
+  status         String    @default("PENDING")
+  reviewedById   String?
+  reviewedAt     DateTime?
+  decisionReason String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([status, createdAt])
+  @@index([userId])
 }

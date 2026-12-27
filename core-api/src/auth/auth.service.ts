@@ -24,7 +24,7 @@ import {
   timingSafeEqual,
 } from 'crypto';
 
-export type UserRole = 'user' | 'admin';
+export type UserRole = 'user' | 'admin' | 'moderator';
 
 const DUMMY_PASSWORD_HASH =
   '$2b$12$6y3TLK5a3Thh5kKZvVoXzu//e0.bcJE1Ay/5rg9UFqssoitx4xemi';

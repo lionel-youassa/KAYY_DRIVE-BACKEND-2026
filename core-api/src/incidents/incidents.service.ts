@@ -192,6 +192,14 @@ export class IncidentsService {
         statut: nouveauStatut,
       },
     });
+    if (this.prisma.utilisateur?.update) {
+      await this.prisma.utilisateur
+        .update({
+          where: { id: uid },
+          data: { confirmationsIncident: { increment: 1 } },
+        })
+        .catch(() => undefined);
+    }
 
     return {
       message:

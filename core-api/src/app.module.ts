@@ -23,6 +23,7 @@ import { TelemetryModule } from './modules/telemetry/telemetry.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { StorageModule } from './storage/storage.module';
 import { GeocodingModule } from './geocoding/geocoding.module';
+import { ChatModule } from './chat/chat.module';
 
 @Module({
   imports: [
@@ -58,6 +59,7 @@ import { GeocodingModule } from './geocoding/geocoding.module';
     StorageModule,
     GeocodingModule,
     RewardsModule,
+    ChatModule,
   ],
   controllers: [],
   providers: [

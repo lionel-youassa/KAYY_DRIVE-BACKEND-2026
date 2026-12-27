@@ -8,7 +8,8 @@ export type TypeNotification =
   | 'raccourci_valide'
   | 'embouteillage_predit'
   | 'recompense'
-  | 'systeme';
+  | 'systeme'
+  | 'chat';
 
 export interface NotificationData {
   id?: string;
@@ -84,6 +85,7 @@ export class NotificationsService {
       corps: string;
       data?: Record<string, string>;
     },
+    excludeUserIds: string[] = [],
   ): Promise<number> {
     const positions = await this.prisma.positionUtilisateur.findMany();
 
@@ -106,6 +108,7 @@ export class NotificationsService {
     let nombreNotifies = 0;
 
     for (const pos of positions) {
+      if (excludeUserIds.includes(pos.utilisateurId)) continue;
       if (
         distanceEnMetres(latitude, longitude, pos.latitude, pos.longitude) <=
         rayonMetres

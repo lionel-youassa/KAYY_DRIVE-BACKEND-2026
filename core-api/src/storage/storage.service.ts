@@ -11,6 +11,7 @@ import {
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { ConfigService } from '@nestjs/config';
 
 @Injectable()
@@ -194,6 +195,64 @@ export class StorageService {
     }
 
     return this.getFileUrl(fileName);
+  }
+
+  async createPresignedUpload(
+    objectKey: string,
+    contentType: string,
+    expiresInSeconds = 300,
+  ): Promise<{
+    uploadUrl: string;
+    method: 'PUT';
+    headers: Record<string, string>;
+    expiresAt: string;
+  }> {
+    if (!this.enabled) {
+      throw new ServiceUnavailableException(
+        "Le service de stockage n'est pas configuré.",
+      );
+    }
+
+    const key = objectKey.replace(/^\/+/, '');
+    if (!key || key.includes('..')) {
+      throw new ServiceUnavailableException('Clé de stockage invalide.');
+    }
+
+    try {
+      const uploadUrl = await getSignedUrl(
+        this.client,
+        new PutObjectCommand({
+          Bucket: this.bucketName,
+          Key: key,
+          ContentType: contentType,
+        }),
+        { expiresIn: expiresInSeconds },
+      );
+      return {
+        uploadUrl,
+        method: 'PUT',
+        headers: { 'Content-Type': contentType },
+        expiresAt: new Date(Date.now() + expiresInSeconds * 1000).toISOString(),
+      };
+    } catch (error) {
+      this.logger.error(
+        `Erreur lors de la génération de l'URL présignée: ${this.errorDetails(error)}`,
+      );
+      throw new ServiceUnavailableException(
+        'Le service de stockage est indisponible.',
+      );
+    }
+  }
+
+  isManagedUrl(url: string): boolean {
+    const basePrefix = this.publicBaseUrl
+      ? this.legacyPublicUrl
+        ? `${this.publicBaseUrl}/${this.bucketName}/`
+        : `${this.publicBaseUrl}/`
+      : this.fallbackPublicBaseUrl
+        ? `${this.fallbackPublicBaseUrl}/${this.bucketName}/`
+        : '';
+    return Boolean(basePrefix && url && url.startsWith(basePrefix));
   }
 
   async deleteFile(objectName: string): Promise<void> {

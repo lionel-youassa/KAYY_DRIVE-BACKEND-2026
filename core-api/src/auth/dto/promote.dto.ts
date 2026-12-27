@@ -4,6 +4,6 @@ export class PromoteDto {
   @IsString()
   uid!: string;
 
-  @IsIn(['user', 'admin'])
-  role!: 'user' | 'admin';
+  @IsIn(['user', 'moderator', 'admin'])
+  role!: 'user' | 'moderator' | 'admin';
 }
