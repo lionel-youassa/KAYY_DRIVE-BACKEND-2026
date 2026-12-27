@@ -102,6 +102,41 @@ Le script :
 
 Par défaut, le script reprend `IMAGE_TAG=develop` depuis `.env.example`. Pour une démo stable, créez `.env` avant le premier lancement (`Copy-Item .env.example .env` ou `cp .env.example .env`), puis remplacez `IMAGE_TAG=develop` par un tag publié (`v1.2.3` ou `sha-...`).
 
+#### Mettre à jour puis démarrer depuis les images GitHub
+
+Pour récupérer les dernières images applicatives publiées par GitHub Actions, puis démarrer la stack sans re-télécharger les dépendances :
+
+```powershell
+# Récupérer les images backend et IA correspondant à IMAGE_TAG
+docker compose -f docker-compose.prod.yml --env-file .env pull core-api ia-service
+
+# Démarrer avec les images récupérées
+.\start.ps1 -NoPull
+```
+
+Le tag utilisé est celui de `.env` (`IMAGE_TAG=develop` par défaut). Après un push réussi sur `develop`, l'image `develop` est mise à jour par le workflow GitHub Actions ; relancez ces deux commandes pour l'utiliser.
+
+Au premier lancement, utilisez plutôt `.\start.ps1` sans `-NoPull` afin de télécharger aussi PostgreSQL, Redis, MinIO et OSRM.
+
+#### Arrêter la stack
+
+```powershell
+# Arrêter et supprimer les conteneurs (volumes et données conservés)
+docker compose -f docker-compose.prod.yml --env-file .env down
+```
+
+Pour arrêter les conteneurs sans les supprimer :
+
+```powershell
+docker compose -f docker-compose.prod.yml --env-file .env stop
+```
+
+Pour supprimer aussi les volumes et donc les données locales (destructif) :
+
+```powershell
+docker compose -f docker-compose.prod.yml --env-file .env down -v
+```
+
 **Conventions d'équipe pour les images :**
 
 - `develop` : dernière build validée de la branche `develop`, adaptée à l'onboarding et aux tests rapides.
