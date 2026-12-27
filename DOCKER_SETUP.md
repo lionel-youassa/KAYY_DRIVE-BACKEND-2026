@@ -54,7 +54,7 @@ IA-Service ↔ PostgreSQL (5432)
 - **Usage**: Stockage d'images S3-compatible
 - **Bucket par défaut**: kayydrive
 - **Accès console**: http://localhost:9001
-- **Identifiants**: minioadmin / minioadmin123
+- **Identifiants**: `S3_ACCESS_KEY` / `S3_SECRET_KEY` dans `.env` (générés par `start.ps1` / `start.sh`)
 
 ### 7. Nginx (Reverse Proxy)
 - **Port**: 80

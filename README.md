@@ -57,6 +57,7 @@ Le projet utilise PostgreSQL avec Prisma ORM pour la gestion des données. Toute
 | Développement quotidien | `docker compose up -d --build` | Build local | Vous modifiez `core-api`/`ia-service` et voulez le hot reload. |
 | Onboarding / démo rapide | `.\start.ps1` ou `./start.sh` | GHCR (`develop` par défaut) | Vous voulez lancer sans builder ni installer Node. |
 | Release reproductible | Dans `.env` : `IMAGE_TAG=v1.2.3`, puis `docker compose -f docker-compose.prod.yml up -d` | GHCR, tag figé | Tester une version précise, faire une démo ou revenir à une version antérieure. |
+| Mode hors-ligne / isolé | `.\start.ps1 -Offline` ou `./start.sh --offline` | Images locales uniquement (aucun pull) | Démo sans réseau, une fois les images déjà présentes sur la machine. |
 | Déploiement public | Push Git / Render | Build Render | Mise en ligne du backend ; la stack locale n'est pas exposée. |
 
 - `docker-compose.yml` sert au **développement local** : le code est monté et rechargé automatiquement.
@@ -94,9 +95,10 @@ chmod +x start.sh
 Le script :
 
 - crée `.env` depuis `.env.example` s'il n'existe pas ;
-- génère les secrets locaux (`POSTGRES_PASSWORD`, `JWT_SECRET`) ;
+- génère les secrets locaux (`POSTGRES_PASSWORD`, `JWT_SECRET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`) ;
 - utilise `ghcr.io/lionel-youassa` par défaut (surchargeable via `IMAGE_PREFIX`) ;
-- télécharge les images depuis GHCR ;
+- publie les ports sur `127.0.0.1` uniquement (`BIND_ADDRESS=0.0.0.0` dans `.env` pour exposer explicitement sur le réseau) ;
+- télécharge les images depuis GHCR, sauf avec `-Offline` / `-NoPull` ;
 - applique les migrations Prisma ;
 - démarre les services et attend que `core-api` soit sain.
 
@@ -163,7 +165,27 @@ Pour construire les images localement au lieu de les télécharger :
 ./start.sh --build
 ```
 
-Le frontend Flutter reste séparé : lancez-le avec `flutter run` et `API_URL=http://localhost:3200`.
+Le frontend Flutter reste séparé : lancez-le avec les URLs locales complètes (`API_URL`, `IA_URL`, `OSRM_URL`, `STORAGE_URL`, voir [Lancer le frontend Flutter en local](#5-lancer-le-frontend-flutter-en-local)).
+
+#### Mode hors-ligne / isolé
+
+Une fois les images téléchargées et construites lors d'un lancement en ligne, le mode hors-ligne interdit tout téléchargement d'image et bloque la sortie réseau des conteneurs :
+
+```powershell
+.\start.ps1 -Offline
+```
+
+```bash
+./start.sh --offline
+```
+
+- ajoute `docker-compose.offline.yml` (`pull_policy: never`, réseau Docker `internal: true`) ;
+- vérifie que toutes les images locales nécessaires sont déjà présentes avant de démarrer ;
+- désactive la vérification e-mail, le 2FA et le chat Gemini pour permettre un usage local complet ;
+- ne remplace pas Brevo, Google, Nominatim, Waze ni les tuiles CARTO : les tuiles de carte restent externes sauf cache local ou `--dart-define=TILE_URL=...` vers un serveur local ;
+- `-Offline` et `-Build` sont incompatibles ; préparez les images en ligne d'abord.
+
+Les options `-NoPull` / `--no-pull` évitent aussi les téléchargements, mais ne bloquent pas l'egress réseau ; utilisez `-Offline` / `--offline` pour un isolement réel.
 
 ### 1. Cloner et configurer le backend
 
@@ -273,11 +295,13 @@ Si vous lancez le backend directement avec `npm run start:dev`, il écoute sur l
 
 Le port **3200** est le port exposé sur la machine hôte ; à l'intérieur du réseau Docker, le core-api écoute sur **3000**. Utilisez donc `http://localhost:3200` depuis Flutter et `http://core-api:3000` entre conteneurs.
 
-Comptes MinIO par défaut :
+Identifiants MinIO :
 
-- Utilisateur : `minioadmin`
-- Mot de passe : `minioadmin123`
+- Utilisateur : valeur de `S3_ACCESS_KEY` dans `.env`
+- Mot de passe : valeur de `S3_SECRET_KEY` dans `.env`
 - Bucket : `kayydrive`
+
+`start.ps1` / `start.sh` génèrent automatiquement ces identifiants s'ils sont absents ou laissés sur une valeur d'exemple. Les valeurs `minioadmin` par défaut ne sont plus utilisées par les fichiers Compose.
 
 ### 5. Lancer le frontend Flutter en local
 
@@ -293,21 +317,23 @@ Pour Flutter Web :
 
 ```powershell
 flutter run -d chrome --web-port=55555 `
-  --dart-define=API_URL=http://localhost:3200
+  --dart-define=API_URL=http://localhost:3200 `
+  --dart-define=IA_URL=http://localhost:9820 `
+  --dart-define=OSRM_URL=http://localhost:5000 `
+  --dart-define=STORAGE_URL=http://localhost:9000/kayydrive
 ```
 
-Pour l'émulateur Android :
+Sans `IA_URL`, `OSRM_URL` et `STORAGE_URL`, le frontend retombe sur les URLs Render publiques. Pour l'émulateur Android, remplacez `localhost` par l'adresse de l'hôte (`10.0.2.2`) dans ces quatre variables :
 
 ```powershell
 flutter run -d emulator-5554 `
-  --dart-define=API_URL=http://10.0.2.2:3200
+  --dart-define=API_URL=http://10.0.2.2:3200 `
+  --dart-define=IA_URL=http://10.0.2.2:9820 `
+  --dart-define=OSRM_URL=http://10.0.2.2:5000 `
+  --dart-define=STORAGE_URL=http://10.0.2.2:9000/kayydrive
 ```
 
-Pour un téléphone physique, utilisez l'adresse IP locale du PC et le même réseau Wi-Fi :
-
-```powershell
-flutter run --dart-define=API_URL=http://192.168.1.50:3200
-```
+Pour un téléphone physique, utilisez l'adresse IP locale du PC et le même réseau Wi-Fi pour ces mêmes variables (le backend doit alors écouter sur `0.0.0.0`, donc `BIND_ADDRESS=0.0.0.0` dans `.env`).
 
 Variables Flutter optionnelles :
 
@@ -317,8 +343,11 @@ flutter run -d chrome --web-port=55555 `
   --dart-define=IA_URL=http://localhost:9820 `
   --dart-define=OSRM_URL=http://localhost:5000 `
   --dart-define=STORAGE_URL=http://localhost:9000/kayydrive `
-  --dart-define=GOOGLE_WEB_CLIENT_ID=xxxx.apps.googleusercontent.com
+  --dart-define=GOOGLE_WEB_CLIENT_ID=xxxx.apps.googleusercontent.com `
+  --dart-define=TILE_URL=http://localhost:8081/{z}/{x}/{y}.png
 ```
+
+`TILE_URL` est optionnel : par défaut, le frontend utilise les tuiles CARTO externes.
 
 `API_URL` est une variable de compilation Flutter : elle se passe avec `--dart-define`, pas dans un fichier `.env`. Après modification, il faut relancer complètement `flutter run`, pas seulement un hot reload.
 
@@ -440,8 +469,8 @@ Le projet utilise Minio pour le stockage des images (incidents, publicités, etc
 
 **Accès à la console Minio :**
 - URL : `http://localhost:9001`
-- Utilisateur : `minioadmin`
-- Mot de passe : `minioadmin123`
+- Utilisateur : `S3_ACCESS_KEY` dans `.env` (généré automatiquement par les scripts de lancement)
+- Mot de passe : `S3_SECRET_KEY` dans `.env` (généré automatiquement par les scripts de lancement)
 
 **Bucket par défaut :**
 - Nom : `kayydrive`
@@ -449,13 +478,14 @@ Le projet utilise Minio pour le stockage des images (incidents, publicités, etc
 
 **Configuration des variables d'environnement :**
 ```bash
-MINIO_ENDPOINT=minio
-MINIO_PORT=9000
-MINIO_USE_SSL=false
-MINIO_ACCESS_KEY=minioadmin
-MINIO_SECRET_KEY=minioadmin123
-MINIO_BUCKET=kayydrive
+S3_ENDPOINT=minio
+S3_PORT=9000
+S3_USE_SSL=false
+S3_ACCESS_KEY=<généré dans .env>
+S3_SECRET_KEY=<généré dans .env>
+S3_BUCKET=kayydrive
 ```
+Les variables historiques `MINIO_*` restent supportées par le backend.
 
 **Endpoint d'upload d'images :**
 ```

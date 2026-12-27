@@ -1,0 +1,34 @@
+services:
+  migrate:
+    pull_policy: never
+
+  core-api:
+    pull_policy: never
+    environment:
+      - AUTH_2FA_REQUIRED=false
+      - AUTH_EMAIL_VERIFICATION_REQUIRED=false
+
+  ia-service:
+    pull_policy: never
+    environment:
+      - OFFLINE_MODE=true
+      - GEMINI_API_KEY=
+
+  osrm-backend:
+    pull_policy: never
+
+  postgres:
+    pull_policy: never
+
+  redis:
+    pull_policy: never
+
+  minio:
+    pull_policy: never
+
+  nginx:
+    pull_policy: never
+
+networks:
+  kayydrive-network:
+    internal: true

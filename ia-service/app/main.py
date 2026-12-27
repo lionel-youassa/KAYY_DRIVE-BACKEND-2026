@@ -166,6 +166,11 @@ class ChatRequest(BaseModel):
 @app.post("/chat", tags=["IA"])
 @app.post("/ia/chat", tags=["IA"])
 async def chat(request: ChatRequest):
+    if os.getenv("OFFLINE_MODE", "").strip().lower() in ("1", "true", "yes", "on"):
+        return {
+            "reponse": "Le chat IA est desactive en mode hors-ligne.",
+            "statut": "hors_ligne"
+        }
     try:
         from google import genai as google_genai
         client = google_genai.Client(
