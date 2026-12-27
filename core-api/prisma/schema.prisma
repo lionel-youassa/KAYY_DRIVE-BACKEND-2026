@@ -68,6 +68,7 @@ model Utilisateur {
   adressesFavorites AdresseFavorite[]
   relevesTrafic     ReleveTrafic[]
   secousses         SecousseData[]
+  recompensesObtenues RecompenseUtilisateur[]
   chatMemberships   ChatMember[]
   chatMessages      ChatMessage[]
   chatReactions     ChatReaction[]
@@ -188,6 +189,23 @@ model Recompense {
   participationMin Int      @default(0)
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
+  attributions     RecompenseUtilisateur[]
+}
+
+model RecompenseUtilisateur {
+  id             String   @id @default(uuid())
+  utilisateurId  String
+  recompenseId   String
+  codePromo      String   @unique
+  estUtilise     Boolean  @default(false)
+  dateObtention  DateTime @default(now())
+  dateExpiration DateTime
+  utilisateur    Utilisateur @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
+  recompense     Recompense  @relation(fields: [recompenseId], references: [id], onDelete: Cascade)
+
+  @@unique([utilisateurId, recompenseId])
+  @@index([utilisateurId])
+  @@index([recompenseId])
 }
 
 // Modèles pour centraliser les données Firebase

@@ -232,6 +232,18 @@ describe('IncidentsService', () => {
         service.confirmerIncident(incidentId, userId, 4.0, 9.0),
       ).rejects.toThrow(BadRequestException);
     });
+
+    it('should throw BadRequestException if user is too far from the incident', async () => {
+      mockPrismaService.incident.findUnique.mockResolvedValue(dbIncident);
+
+      await expect(
+        service.confirmerIncident(incidentId, userId, 4.1511, 9.7679),
+      ).rejects.toThrow(
+        "Vous devez être à moins de 500 m de l'incident pour le confirmer",
+      );
+
+      expect(prismaService.incident.update).not.toHaveBeenCalled();
+    });
   });
 
   describe('getIncidentsProches', () => {

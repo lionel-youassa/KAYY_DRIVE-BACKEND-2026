@@ -179,6 +179,25 @@ export class IncidentsService {
       throw new BadRequestException('Vous avez déjà confirmé cet incident');
     }
 
+    if (incident.latitude == null || incident.longitude == null) {
+      throw new BadRequestException(
+        'Les coordonnées de cet incident sont indisponibles',
+      );
+    }
+
+    const distance = distanceEnMetres(
+      latitudeUtilisateur,
+      longitudeUtilisateur,
+      incident.latitude,
+      incident.longitude,
+    );
+
+    if (distance > RAYON_VALIDATION_METRES) {
+      throw new BadRequestException(
+        `Vous devez être à moins de ${RAYON_VALIDATION_METRES} m de l'incident pour le confirmer`,
+      );
+    }
+
     const nouvelleListe = [...incident.confirmePar, uid];
     const nouveauNombre = nouvelleListe.length;
     const nouveauStatut: string =

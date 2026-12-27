@@ -56,6 +56,18 @@ export class RewardsController {
     return await this.rewardsService.getEligibility(userId);
   }
 
+  @Get('my-rewards')
+  async getMyRewards(@CurrentUser() user: any) {
+    const userId: string = user?.uid;
+    return await this.rewardsService.getMyRewards(userId);
+  }
+
+  @Post(':id/claim')
+  async claimReward(@Param('id') id: string, @CurrentUser() user: any) {
+    const userId: string = user?.uid;
+    return await this.rewardsService.claimReward(userId, id);
+  }
+
   @Delete(':id')
   @UseGuards(AdminGuard)
   async deleteReward(@Param('id') id: string) {

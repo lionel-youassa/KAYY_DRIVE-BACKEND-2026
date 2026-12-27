@@ -1,4 +1,4 @@
-import { Body, Controller, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
 import { SafeDriveService } from './safe-drive.service';
 import { SecousseDto } from './dto/secousse.dto';
 import { AuthGuard } from '../auth/guards/auth.guard';
@@ -21,5 +21,18 @@ export class SafeDriveController {
       timestamp: new Date().toISOString(),
     });
     return { success: true, message: 'Donnée reçue et mise en file' };
+  }
+
+  // GET /safe-drive/score?jours=7
+  @Get('score')
+  async score(
+    @CurrentUser() user: UserProfile,
+    @Query('jours') jours?: string,
+  ) {
+    const parsed = Number.parseInt(jours ?? '7', 10);
+    return this.safeDriveService.getScore(
+      user.uid,
+      Number.isFinite(parsed) ? parsed : 7,
+    );
   }
 }

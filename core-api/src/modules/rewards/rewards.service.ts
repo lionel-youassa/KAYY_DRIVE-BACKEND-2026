@@ -1,4 +1,12 @@
-import { Injectable, HttpException, HttpStatus } from '@nestjs/common';
+import {
+  Injectable,
+  HttpException,
+  HttpStatus,
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
+import { randomUUID } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { NotificationsService } from '../../notifications/notifications.service';
 
@@ -169,6 +177,77 @@ export class RewardsService {
         HttpStatus.NOT_FOUND,
       );
     }
+  }
+
+  async getMyRewards(userId: string) {
+    return this.prisma.recompenseUtilisateur.findMany({
+      where: { utilisateurId: userId },
+      include: { recompense: true },
+      orderBy: { dateObtention: 'desc' },
+    });
+  }
+
+  async claimReward(userId: string, rewardId: string) {
+    const reward = await this.prisma.recompense.findUnique({
+      where: { id: rewardId },
+    });
+
+    if (!reward) {
+      throw new NotFoundException('Récompense introuvable');
+    }
+    if (!reward.actif) {
+      throw new BadRequestException('Récompense inactive');
+    }
+
+    const now = new Date();
+    if (now < reward.dateDebut || now > reward.dateFin) {
+      throw new BadRequestException('Récompense expirée');
+    }
+
+    const participationScore = await this.getParticipationScoreForPeriod(
+      userId,
+      reward.dateDebut,
+      reward.dateFin,
+    );
+    if (participationScore < reward.participationMin) {
+      throw new BadRequestException('Score de participation insuffisant');
+    }
+
+    const existing = await this.prisma.recompenseUtilisateur.findUnique({
+      where: {
+        utilisateurId_recompenseId: {
+          utilisateurId: userId,
+          recompenseId: rewardId,
+        },
+      },
+    });
+    if (existing) {
+      throw new ConflictException('Récompense déjà réclamée');
+    }
+
+    const codePromo = `KAYY-${randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase()}`;
+
+    const coupon = await this.prisma.recompenseUtilisateur.create({
+      data: {
+        utilisateurId: userId,
+        recompenseId: rewardId,
+        codePromo,
+        dateExpiration: reward.dateFin,
+      },
+      include: { recompense: true },
+    });
+
+    this.notificationsService
+      .envoyerNotification({
+        id_utilisateur: userId,
+        type: 'recompense',
+        titre: 'Récompense obtenue',
+        corps: `Votre coupon pour "${reward.titre}" est disponible.`,
+        data: { rewardId: reward.id, couponId: coupon.id },
+      })
+      .catch(() => {});
+
+    return coupon;
   }
 
   // 4. Calculer le score de participation d'un utilisateur

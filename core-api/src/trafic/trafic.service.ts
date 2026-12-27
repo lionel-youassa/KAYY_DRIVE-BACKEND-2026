@@ -13,6 +13,14 @@ export interface RelevéTrafic {
   timestamp: string;
 }
 
+export interface PointTrafic {
+  latitude: number;
+  longitude: number;
+  vitesseMoyenne: number;
+  niveau: NiveauTrafic;
+  timestamp: string;
+}
+
 export function niveauDepuisVitesse(vitesseKmh: number): NiveauTrafic {
   if (vitesseKmh >= 30) return 'fluide';
   if (vitesseKmh >= 10) return 'dense';
@@ -76,6 +84,7 @@ export class TraficService {
     niveau: NiveauTrafic;
     vitesseMoyenne: number;
     nombreReleves: number;
+    points: PointTrafic[];
   }> {
     const ilYa15Minutes = new Date(Date.now() - 15 * 60 * 1000);
 
@@ -94,7 +103,12 @@ export class TraficService {
     );
 
     if (relevésProches.length === 0) {
-      return { niveau: 'fluide', vitesseMoyenne: 0, nombreReleves: 0 };
+      return {
+        niveau: 'fluide',
+        vitesseMoyenne: 0,
+        nombreReleves: 0,
+        points: [],
+      };
     }
 
     const vitesseMoyenne =
@@ -105,6 +119,13 @@ export class TraficService {
       niveau: niveauDepuisVitesse(vitesseMoyenne),
       vitesseMoyenne: Math.round(vitesseMoyenne),
       nombreReleves: relevésProches.length,
+      points: relevésProches.map((r) => ({
+        latitude: r.latitude,
+        longitude: r.longitude,
+        vitesseMoyenne: r.vitesseMoyenne,
+        niveau: r.niveau as NiveauTrafic,
+        timestamp: r.timestamp.toISOString(),
+      })),
     };
   }
 }
