@@ -1,4 +1,27 @@
 services:
+  offline-proxy:
+    image: ${IMAGE_PREFIX:?Definissez IMAGE_PREFIX dans .env}/kayydrive-core-api:${IMAGE_TAG:?Definissez IMAGE_TAG dans .env}
+    pull_policy: never
+    command: ["sh", "-c", "ip route del default 2>/dev/null || true; exec node /opt/kayydrive/offline-proxy.js"]
+    cap_add:
+      - NET_ADMIN
+    volumes:
+      - ./scripts/offline-proxy.js:/opt/kayydrive/offline-proxy.js:ro
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${CORE_API_PORT:-3200}:3000"
+      - "${BIND_ADDRESS:-127.0.0.1}:${IA_PORT:-9820}:8000"
+      - "${BIND_ADDRESS:-127.0.0.1}:${OSRM_PORT:-5000}:5000"
+      - "${BIND_ADDRESS:-127.0.0.1}:${MINIO_API_PORT:-9000}:9000"
+      - "${BIND_ADDRESS:-127.0.0.1}:${MINIO_CONSOLE_PORT:-9001}:9001"
+    depends_on:
+      - core-api
+      - ia-service
+      - minio
+    restart: unless-stopped
+    networks:
+      - kayydrive-network
+      - kayydrive-edge
+
   migrate:
     pull_policy: never
 
@@ -32,3 +55,7 @@ services:
 networks:
   kayydrive-network:
     internal: true
+  kayydrive-edge:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"

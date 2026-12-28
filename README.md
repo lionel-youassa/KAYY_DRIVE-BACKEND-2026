@@ -179,7 +179,8 @@ Une fois les images téléchargées et construites lors d'un lancement en ligne,
 ./start.sh --offline
 ```
 
-- ajoute `docker-compose.offline.yml` (`pull_policy: never`, réseau Docker `internal: true`) ;
+- ajoute `docker-compose.offline.yml` (`pull_policy: never`, réseau applicatif `internal: true`) ;
+- publie les ports sur `127.0.0.1` via le relais local `offline-proxy` (`scripts/offline-proxy.js`), seul composant dual-homé, dont la route par défaut est supprimée pour bloquer toute sortie externe ;
 - vérifie que toutes les images locales nécessaires sont déjà présentes avant de démarrer ;
 - désactive la vérification e-mail, le 2FA et le chat Gemini pour permettre un usage local complet ;
 - ne remplace pas Brevo, Google, Nominatim, Waze ni les tuiles CARTO : les tuiles de carte restent externes sauf cache local ou `--dart-define=TILE_URL=...` vers un serveur local ;

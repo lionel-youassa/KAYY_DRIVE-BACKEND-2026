@@ -238,7 +238,18 @@ try {
     }
   }
 
-  $upArgs = @('up', '-d')
+  $downCompose = @('compose', '-f', $ComposeFile, '-f', $OfflineComposeFile, '--env-file', '.env')
+  if ($hasOsrmData) {
+    $downCompose += @('--profile', 'osrm')
+  }
+  Write-Host "Arret de la pile existante..."
+  $downCommand = $downCompose + @('down', '--remove-orphans')
+  & docker @downCommand
+  if ($LASTEXITCODE -ne 0) {
+    throw "Echec de l'arret de la pile existante."
+  }
+
+  $upArgs = @('up', '-d', '--remove-orphans')
   if ($Offline -or $NoPull) {
     $upArgs += @('--pull', 'never')
   }

@@ -200,11 +200,18 @@ elif [ "$NO_PULL" != "1" ]; then
   "${compose_args[@]}" pull || die "Impossible de telecharger les images. Verifiez IMAGE_PREFIX, IMAGE_TAG et l'acces aux packages GHCR. Pour construire localement : ./start.sh --build"
 fi
 
+cleanup_args=(docker compose -f "$COMPOSE_FILE" -f "$OFFLINE_COMPOSE_FILE" --env-file .env)
+if [ "$osrm_available" = "1" ]; then
+  cleanup_args+=(--profile osrm)
+fi
+echo "Arret de la pile existante..."
+"${cleanup_args[@]}" down --remove-orphans || die "Echec de l'arret de la pile existante."
+
 echo "Demarrage des services..."
 if [ "$OFFLINE" = "1" ] || [ "$NO_PULL" = "1" ]; then
-  "${compose_args[@]}" up -d --pull never
+  "${compose_args[@]}" up -d --remove-orphans --pull never
 else
-  "${compose_args[@]}" up -d
+  "${compose_args[@]}" up -d --remove-orphans
 fi
 
 if [ "$SKIP_HEALTH_CHECK" != "1" ]; then
