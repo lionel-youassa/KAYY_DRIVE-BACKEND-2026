@@ -18,6 +18,8 @@ import { ConfigService } from '@nestjs/config';
 export class StorageService {
   private readonly logger = new Logger(StorageService.name);
   private readonly client: S3Client;
+  private readonly presignClient: S3Client;
+  private readonly presignEndpointUrl: string;
   private readonly bucketName: string;
   private readonly enabled: boolean;
   private readonly autoCreateBucket: boolean;
@@ -70,23 +72,43 @@ export class StorageService {
     this.publicBaseUrl = (publicBase || legacyPublic || '').replace(/\/+$/, '');
     this.legacyPublicUrl = !publicBase && Boolean(legacyPublic);
 
+    const explicitPublicEndpoint = this.normalizeEndpointUrl(
+      this.firstDefined('S3_PUBLIC_ENDPOINT', 'S3_PRESIGN_ENDPOINT'),
+    );
+    this.presignEndpointUrl =
+      explicitPublicEndpoint ||
+      (endpoint.host === 'minio'
+        ? this.originFromUrl(this.publicBaseUrl) || this.fallbackPublicBaseUrl
+        : this.endpointUrl);
+
     const invalidOnRender =
       process.env.RENDER === 'true' &&
       (endpoint.host === 'localhost' || endpoint.host === '127.0.0.1');
     this.enabled =
       Boolean(this.endpointUrl && this.bucketName) && !invalidOnRender;
 
-    this.client = new S3Client({
+    const clientOptions = {
       region: this.firstDefined('S3_REGION') || 'us-east-1',
-      endpoint: this.endpointUrl || undefined,
       forcePathStyle: this.readBoolean('S3_FORCE_PATH_STYLE', undefined, true),
       credentials:
         accessKey && secretKey
           ? { accessKeyId: accessKey, secretAccessKey: secretKey }
           : undefined,
-      requestChecksumCalculation: 'WHEN_REQUIRED',
-      responseChecksumValidation: 'WHEN_REQUIRED',
+      requestChecksumCalculation: 'WHEN_REQUIRED' as const,
+      responseChecksumValidation: 'WHEN_REQUIRED' as const,
+    };
+
+    this.client = new S3Client({
+      ...clientOptions,
+      endpoint: this.endpointUrl || undefined,
     });
+    this.presignClient =
+      this.presignEndpointUrl && this.presignEndpointUrl !== this.endpointUrl
+        ? new S3Client({
+            ...clientOptions,
+            endpoint: this.presignEndpointUrl,
+          })
+        : this.client;
 
     const isProduction =
       process.env.NODE_ENV === 'production' || process.env.RENDER === 'true';
@@ -111,7 +133,7 @@ export class StorageService {
     }
 
     this.logger.log(
-      `Stockage S3 configuré: endpoint=${this.endpointUrl}, bucket=${this.bucketName}, publicBase=${this.publicBaseUrl || '(non défini)'}`,
+      `Stockage S3 configuré: endpoint=${this.endpointUrl}, presignEndpoint=${this.presignEndpointUrl}, bucket=${this.bucketName}, publicBase=${this.publicBaseUrl || '(non défini)'}`,
     );
 
     try {
@@ -220,7 +242,7 @@ export class StorageService {
 
     try {
       const uploadUrl = await getSignedUrl(
-        this.client,
+        this.presignClient,
         new PutObjectCommand({
           Bucket: this.bucketName,
           Key: key,
@@ -325,6 +347,28 @@ export class StorageService {
         },
       ],
     };
+  }
+
+  private normalizeEndpointUrl(raw?: string): string {
+    const value = raw?.trim();
+    if (!value) return '';
+
+    try {
+      return new URL(/^https?:\/\//i.test(value) ? value : `http://${value}`)
+        .origin;
+    } catch {
+      return '';
+    }
+  }
+
+  private originFromUrl(value: string): string {
+    if (!value) return '';
+
+    try {
+      return new URL(value).origin;
+    } catch {
+      return '';
+    }
   }
 
   private parseEndpoint(raw: string): { host: string; port?: string } {

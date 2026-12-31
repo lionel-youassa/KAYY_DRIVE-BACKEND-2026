@@ -3,6 +3,7 @@ import { IncidentsService } from './incidents.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { GeocodingService } from '../geocoding/geocoding.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { ChannelsService } from '../chat/channels.service';
 import { NotFoundException, BadRequestException } from '@nestjs/common';
 
 describe('IncidentsService', () => {
@@ -29,6 +30,12 @@ describe('IncidentsService', () => {
     notifierUtilisateursProches: jest.fn().mockResolvedValue(1),
   };
 
+  const mockChannelsService = {
+    ensureIncidentChannelForReporter: jest
+      .fn()
+      .mockResolvedValue({ id: 'incident-chan' }),
+  };
+
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -44,6 +51,10 @@ describe('IncidentsService', () => {
         {
           provide: NotificationsService,
           useValue: mockNotificationsService,
+        },
+        {
+          provide: ChannelsService,
+          useValue: mockChannelsService,
         },
       ],
     }).compile();
@@ -105,6 +116,9 @@ describe('IncidentsService', () => {
         createData.longitude,
       );
       expect(prismaService.incident.create).toHaveBeenCalled();
+      expect(
+        mockChannelsService.ensureIncidentChannelForReporter,
+      ).toHaveBeenCalledWith('inc-uuid', 'creator-uuid');
       expect(result).toEqual({
         id: 'inc-uuid',
         type: 'inondation',
@@ -118,7 +132,93 @@ describe('IncidentsService', () => {
         dateCreation: dbIncident.horodatage.toISOString(),
         dateExpiration: dbIncident.dateExpiration.toISOString(),
         imageUrl: 'http://image.jpg',
+        chatChannelId: 'incident-chan',
       });
+      expect(mockNotificationsService.notifyAdmins).toHaveBeenCalledWith(
+        'incident:created',
+        expect.objectContaining({ id: 'inc-uuid' }),
+      );
+      expect(mockNotificationsService.notifyAll).not.toHaveBeenCalled();
+      expect(
+        mockNotificationsService.notifierUtilisateursProches,
+      ).toHaveBeenCalledWith(
+        4.0511,
+        9.7679,
+        500,
+        expect.objectContaining({
+          type: 'incident_proche',
+          titre: 'Incident à confirmer : Inondation',
+          data: expect.objectContaining({
+            incidentId: 'inc-uuid',
+            action: 'confirm_incident',
+            rewardHint: 'true',
+          }),
+        }),
+        ['creator-uuid'],
+        { positionMaxAgeHours: 24 },
+      );
+    });
+
+    it('should still return the incident if channel creation fails', async () => {
+      mockGeocodingService.reverse.mockResolvedValue({
+        quartier: 'Akwa',
+        ville: 'Douala',
+        region: 'Littoral',
+      });
+      mockChannelsService.ensureIncidentChannelForReporter.mockRejectedValueOnce(
+        new Error('chat down'),
+      );
+      mockPrismaService.incident.create.mockResolvedValue({
+        id: 'inc-uuid',
+        type: 'INONDATION',
+        description: createData.description,
+        horodatage: new Date('2026-07-08T12:00:00Z'),
+        nombreConfirmations: 1,
+        statut: 'non_confirme',
+        idRapporteur: createData.id_utilisateur_createur,
+        dateExpiration: new Date('2026-07-08T18:00:00Z'),
+        confirmePar: [createData.id_utilisateur_createur],
+        latitude: createData.latitude,
+        longitude: createData.longitude,
+        imageUrl: createData.imageUrl,
+      });
+
+      const result = await service.createIncident(createData);
+
+      expect(result.id).toBe('inc-uuid');
+      expect(result.chatChannelId).toBeUndefined();
+    });
+  });
+
+  describe('getIncidentById', () => {
+    it('should return a mapped incident', async () => {
+      mockPrismaService.incident.findUnique.mockResolvedValue({
+        id: 'inc-uuid',
+        type: 'TRAFIC',
+        description: 'Bouchon',
+        horodatage: new Date('2026-07-08T12:00:00Z'),
+        nombreConfirmations: 2,
+        statut: 'non_confirme',
+        idRapporteur: 'creator-uuid',
+        dateExpiration: new Date('2026-07-08T14:00:00Z'),
+        confirmePar: ['creator-uuid', 'user-2'],
+        latitude: 4.0511,
+        longitude: 9.7679,
+        imageUrl: null,
+      });
+
+      const result = await service.getIncidentById('inc-uuid');
+
+      expect(result.id).toBe('inc-uuid');
+      expect(result.type).toBe('accident');
+      expect(result.nombreConfirmations).toBe(2);
+    });
+
+    it('should throw NotFoundException if incident does not exist', async () => {
+      mockPrismaService.incident.findUnique.mockResolvedValue(null);
+      await expect(service.getIncidentById('missing')).rejects.toThrow(
+        NotFoundException,
+      );
     });
   });
 

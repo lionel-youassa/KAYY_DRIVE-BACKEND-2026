@@ -126,4 +126,71 @@ describe('StorageService', () => {
       }
     }
   });
+
+  it('signe les uploads MinIO avec un endpoint public accessible au navigateur', async () => {
+    const service = createService({
+      S3_ENDPOINT: 'minio',
+      S3_PORT: '9000',
+      S3_USE_SSL: 'false',
+      S3_ACCESS_KEY: 'test-key',
+      S3_SECRET_KEY: 'test-secret',
+      S3_BUCKET: 'kayydrive',
+      S3_PUBLIC_BASE_URL: 'http://localhost:9000/kayydrive',
+    });
+
+    const presigned = await service.createPresignedUpload(
+      'chat/user/photo.png',
+      'image/png',
+    );
+    const uploadUrl = new URL(presigned.uploadUrl);
+
+    expect(uploadUrl.origin).toBe('http://localhost:9000');
+    expect(uploadUrl.pathname).toBe('/kayydrive/chat/user/photo.png');
+    expect(presigned.uploadUrl).not.toContain('//minio:9000');
+    expect(presigned.method).toBe('PUT');
+    expect(presigned.headers).toEqual({ 'Content-Type': 'image/png' });
+  });
+
+  it('utilise S3_PUBLIC_ENDPOINT pour le presign quand il est defini', async () => {
+    const service = createService({
+      S3_ENDPOINT: 'minio',
+      S3_PORT: '9000',
+      S3_USE_SSL: 'false',
+      S3_PUBLIC_ENDPOINT: 'https://uploads.example.com',
+      S3_ACCESS_KEY: 'test-key',
+      S3_SECRET_KEY: 'test-secret',
+      S3_BUCKET: 'kayydrive',
+    });
+
+    const presigned = await service.createPresignedUpload(
+      'chat/user/photo.png',
+      'image/png',
+    );
+
+    expect(new URL(presigned.uploadUrl).origin).toBe(
+      'https://uploads.example.com',
+    );
+  });
+
+  it('conserve l endpoint S3 pour le presign R2 malgre le domaine public', async () => {
+    const service = createService({
+      S3_ENDPOINT: 'account.r2.cloudflarestorage.com',
+      S3_PORT: '443',
+      S3_USE_SSL: 'true',
+      S3_REGION: 'auto',
+      S3_ACCESS_KEY: 'test-key',
+      S3_SECRET_KEY: 'test-secret',
+      S3_BUCKET: 'kayydrive',
+      S3_PUBLIC_BASE_URL: 'https://pub-123.r2.dev',
+    });
+
+    const presigned = await service.createPresignedUpload(
+      'chat/user/photo.jpg',
+      'image/jpeg',
+    );
+    const uploadUrl = new URL(presigned.uploadUrl);
+
+    expect(uploadUrl.host).toBe('account.r2.cloudflarestorage.com');
+    expect(uploadUrl.origin).not.toContain('pub-123.r2.dev');
+  });
 });

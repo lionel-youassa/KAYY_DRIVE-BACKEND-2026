@@ -14,7 +14,6 @@ import { CreateIncidentDto } from './dto/create-incident.dto';
 import { ConfirmIncidentDto } from './dto/confirm-incident.dto';
 import { AuthGuard } from '../auth/guards/auth.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { NotificationsService } from '../notifications/notifications.service';
 import { StorageService } from '../storage/storage.service';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { UserProfile } from '../auth/auth.service';
@@ -24,7 +23,6 @@ import type { UserProfile } from '../auth/auth.service';
 export class IncidentsController {
   constructor(
     private readonly incidentsService: IncidentsService,
-    private readonly notificationsService: NotificationsService,
     private readonly storageService: StorageService,
   ) {}
 
@@ -43,6 +41,13 @@ export class IncidentsController {
       filterType,
     );
     return { incidents };
+  }
+
+  // GET /incidents/:id
+  @Get(':id')
+  async getIncident(@Param('id') id: string) {
+    const incident = await this.incidentsService.getIncidentById(id);
+    return { incident };
   }
 
   // POST /incidents
@@ -74,23 +79,6 @@ export class IncidentsController {
       id_utilisateur_createur: user.uid,
       imageUrl,
     });
-
-    // Notifie les utilisateurs proches sans bloquer la réponse
-    const messages: Record<string, string> = {
-      inondation: 'Inondation signalée près de vous',
-      travaux: 'Travaux signalés près de vous',
-      accident: 'Accident signalé près de vous',
-      endomage: 'Route endommagée signalée près de vous',
-    };
-
-    this.notificationsService
-      .notifierUtilisateursProches(dto.latitude, dto.longitude, 2000, {
-        type: 'incident_proche',
-        titre: messages[dto.type],
-        corps: dto.description || 'Soyez prudent sur votre trajet.',
-        data: { incidentId: incident.id || '' },
-      })
-      .catch((err) => console.error('Erreur notification incident:', err));
 
     return { success: true, message: 'Incident signalé avec succès', incident };
   }

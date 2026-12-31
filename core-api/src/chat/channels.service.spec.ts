@@ -249,6 +249,77 @@ describe('ChannelsService', () => {
     expect(channel.id).toBe('incident-chan');
   });
 
+  it('crée le salon d’incident avec le rapporteur comme créateur', async () => {
+    prisma.incident.findUnique.mockResolvedValue({
+      id: 'inc-1',
+      type: 'inondation',
+      description: 'Eau sur la chaussée',
+      statut: 'non_confirme',
+      idRapporteur: 'reporter-1',
+      confirmePar: ['reporter-1'],
+      latitude: 4.05,
+      longitude: 9.7,
+      quartier: 'Akwa',
+      ville: 'Douala',
+      region: null,
+    });
+    prisma.chatChannel.findUnique.mockResolvedValue(null);
+    const created = makeChannel({
+      id: 'incident-chan',
+      type: 'INCIDENT',
+      incidentId: 'inc-1',
+      createdById: 'reporter-1',
+    });
+    prisma.chatChannel.create.mockResolvedValue(created);
+
+    const channel = await service.ensureIncidentChannelForReporter(
+      'inc-1',
+      'reporter-1',
+    );
+
+    expect(prisma.chatChannel.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          incidentId: 'inc-1',
+          createdById: 'reporter-1',
+        }),
+      }),
+    );
+    expect(channel.id).toBe('incident-chan');
+  });
+
+  it('restitue le salon existant en cas de création concurrente', async () => {
+    prisma.incident.findUnique.mockResolvedValue({
+      id: 'inc-1',
+      type: 'accident',
+      description: null,
+      statut: 'confirme',
+      idRapporteur: 'reporter-1',
+      confirmePar: [],
+      latitude: 4.05,
+      longitude: 9.7,
+      quartier: 'Akwa',
+      ville: 'Douala',
+      region: null,
+    });
+    const concurrent = makeChannel({
+      id: 'incident-chan-concurrent',
+      type: 'INCIDENT',
+      incidentId: 'inc-1',
+    });
+    prisma.chatChannel.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(concurrent);
+    prisma.chatChannel.create.mockRejectedValueOnce({ code: 'P2002' });
+
+    const channel = await service.ensureIncidentChannelForReporter(
+      'inc-1',
+      'reporter-1',
+    );
+
+    expect(channel.id).toBe('incident-chan-concurrent');
+  });
+
   it('archive un salon d’incident résolu depuis plus de 7 jours', async () => {
     const oldExpiry = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
     const raw = makeChannel({

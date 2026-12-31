@@ -1,11 +1,13 @@
 import {
   Injectable,
+  Logger,
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { GeocodingService } from '../geocoding/geocoding.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { ChannelsService } from '../chat/channels.service';
 
 export type IncidentType =
   | 'inondation'
@@ -29,10 +31,20 @@ export interface Incident {
   dateCreation: string;
   dateExpiration: string;
   imageUrl?: string;
+  chatChannelId?: string;
 }
 
 const RAYON_VALIDATION_METRES = 500;
 const SEUIL_CONFIRMATIONS = 3;
+const FRAICHEUR_POSITION_NOTIFICATION_HEURES = 24;
+const INCIDENT_TYPE_LABELS: Record<IncidentType, string> = {
+  inondation: 'Inondation',
+  travaux: 'Travaux',
+  accident: 'Accident',
+  bouchon: 'Bouchon',
+  route_degradee: 'Route dégradée',
+  endomage: 'Route endommagée',
+};
 const DUREE_VIE_HEURES: Record<IncidentType, number> = {
   inondation: 6,
   travaux: 48,
@@ -60,10 +72,13 @@ function distanceEnMetres(
 
 @Injectable()
 export class IncidentsService {
+  private readonly logger = new Logger(IncidentsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly geocodingService: GeocodingService,
     private readonly notificationsService: NotificationsService,
+    private readonly channelsService: ChannelsService,
   ) {}
 
   // -------------------------------------------------------------------------
@@ -115,6 +130,20 @@ export class IncidentsService {
       },
     });
 
+    let chatChannelId: string | undefined;
+    try {
+      const channel =
+        await this.channelsService.ensureIncidentChannelForReporter(
+          incident.id,
+          data.id_utilisateur_createur,
+        );
+      chatChannelId = channel.id;
+    } catch (error) {
+      this.logger.warn(
+        `Salon de discussion non créé pour l'incident ${incident.id}: ${String(error)}`,
+      );
+    }
+
     const incidentResult: Incident = {
       id: incident.id,
       type:
@@ -135,21 +164,47 @@ export class IncidentsService {
       dateCreation: incident.horodatage.toISOString(),
       dateExpiration: incident.dateExpiration?.toISOString() || '',
       imageUrl: incident.imageUrl || undefined,
+      chatChannelId,
     };
 
-    // Notifier tous les utilisateurs via WebSocket qu'un nouvel incident a été signalé
-    this.notificationsService.notifyAll('incident:created', incidentResult);
+    // Les admins gardent un flux temps réel, sans diffuser l'incident à tous.
+    this.notificationsService.notifyAdmins('incident:created', incidentResult);
 
-    // Notifier les utilisateurs proches (dans un rayon de 5km)
+    // Une seule notification par utilisateur présent dans le périmètre de
+    // confirmation, avec un message court et actionnable. Le rapporteur est
+    // toujours exclu (identifiant d'incident et identifiant transmis par l'API).
+    const utilisateursExclus = [
+      ...new Set(
+        [incident.idRapporteur, data.id_utilisateur_createur].filter(
+          (id): id is string => typeof id === 'string' && id.trim().length > 0,
+        ),
+      ),
+    ];
     this.notificationsService
-      .notifierUtilisateursProches(data.latitude, data.longitude, 5000, {
-        type: 'incident_proche',
-        titre: `Incident signalé : ${data.type}`,
-        corps:
-          data.description || 'Un nouvel incident a été signalé près de vous.',
-        data: { incidentId: incident.id, type: data.type },
-      })
-      .catch((e) => console.error('Erreur notification proches:', e));
+      .notifierUtilisateursProches(
+        data.latitude,
+        data.longitude,
+        RAYON_VALIDATION_METRES,
+        {
+          type: 'incident_proche',
+          titre: `Incident à confirmer : ${INCIDENT_TYPE_LABELS[data.type]}`,
+          corps:
+            'Vous êtes dans la zone. Confirmez-le pour aider la communauté et progresser vers des récompenses.',
+          data: {
+            incidentId: incident.id,
+            type: data.type,
+            latitude: String(data.latitude),
+            longitude: String(data.longitude),
+            action: 'confirm_incident',
+            rewardHint: 'true',
+          },
+        },
+        utilisateursExclus,
+        { positionMaxAgeHours: FRAICHEUR_POSITION_NOTIFICATION_HEURES },
+      )
+      .catch((e) =>
+        this.logger.warn(`Notification incident proche: ${String(e)}`),
+      );
 
     return incidentResult;
   }
@@ -232,7 +287,9 @@ export class IncidentsService {
             ? 'inondation'
             : updated.type === 'QUALITE_ROUTE'
               ? 'travaux'
-              : 'accident',
+              : updated.type === 'ROUTE_ENDOMMAGEE'
+                ? 'endomage'
+                : 'accident',
         description: updated.description || '',
         latitude: updated.latitude || 0,
         longitude: updated.longitude || 0,
@@ -335,6 +392,37 @@ export class IncidentsService {
         ville: incident.ville || undefined,
         region: incident.region || undefined,
       }));
+  }
+
+  async getIncidentById(incidentId: string): Promise<Incident> {
+    const incident = await this.prisma.incident.findUnique({
+      where: { id: incidentId },
+    });
+    if (!incident) {
+      throw new NotFoundException('Incident introuvable');
+    }
+
+    return {
+      id: incident.id,
+      type:
+        incident.type === 'INONDATION'
+          ? 'inondation'
+          : incident.type === 'QUALITE_ROUTE'
+            ? 'travaux'
+            : incident.type === 'ROUTE_ENDOMMAGEE'
+              ? 'endomage'
+              : 'accident',
+      description: incident.description || '',
+      latitude: incident.latitude || 0,
+      longitude: incident.longitude || 0,
+      id_utilisateur_createur: incident.idRapporteur,
+      statut: incident.statut as IncidentStatut,
+      nombreConfirmations: incident.nombreConfirmations,
+      confirmePar: incident.confirmePar,
+      dateCreation: incident.horodatage.toISOString(),
+      dateExpiration: incident.dateExpiration?.toISOString() || '',
+      imageUrl: incident.imageUrl || undefined,
+    };
   }
 
   async resoudreIncident(incidentId: string): Promise<void> {

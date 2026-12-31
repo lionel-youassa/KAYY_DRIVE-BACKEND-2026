@@ -265,6 +265,20 @@ export class ChannelsService implements OnModuleInit {
     actor: ChatActor,
     incidentId: string,
   ): Promise<ChatChannel> {
+    return this.ensureIncidentChannelRecord(incidentId, actor.id);
+  }
+
+  async ensureIncidentChannelForReporter(
+    incidentId: string,
+    reporterId: string,
+  ): Promise<ChatChannel> {
+    return this.ensureIncidentChannelRecord(incidentId, reporterId);
+  }
+
+  private async ensureIncidentChannelRecord(
+    incidentId: string,
+    createdById: string,
+  ): Promise<ChatChannel> {
     const incident = await this.prisma.incident.findUnique({
       where: { id: incidentId },
     });
@@ -281,28 +295,40 @@ export class ChannelsService implements OnModuleInit {
 
     const location =
       incident.quartier || incident.ville || incident.region || 'Zone';
-    const created = await this.prisma.chatChannel.create({
-      data: {
-        type: 'INCIDENT',
-        status: 'ACTIVE',
-        title: `${this.incidentTypeLabel(incident.type)} — ${location}`,
-        description: incident.description
-          ? incident.description.slice(0, 300)
-          : null,
-        incidentId: incident.id,
-        city: incident.ville ?? null,
-        quartier: incident.quartier ?? null,
-        centerLat: incident.latitude ?? null,
-        centerLng: incident.longitude ?? null,
-        radiusMeters: CHAT_INCIDENT_WRITE_RADIUS_METERS,
-        createdById: actor.id,
-        metadata: {
-          incidentType: incident.type,
-          incidentStatut: incident.statut,
+    try {
+      const created = await this.prisma.chatChannel.create({
+        data: {
+          type: 'INCIDENT',
+          status: 'ACTIVE',
+          title: `${this.incidentTypeLabel(incident.type)} — ${location}`,
+          description: incident.description
+            ? incident.description.slice(0, 300)
+            : null,
+          incidentId: incident.id,
+          city: incident.ville ?? null,
+          quartier: incident.quartier ?? null,
+          centerLat: incident.latitude ?? null,
+          centerLng: incident.longitude ?? null,
+          radiusMeters: CHAT_INCIDENT_WRITE_RADIUS_METERS,
+          createdById,
+          metadata: {
+            incidentType: incident.type,
+            incidentStatut: incident.statut,
+          },
         },
-      },
-    });
-    return this.applyIncidentLifecycle(created);
+      });
+      return this.applyIncidentLifecycle(created);
+    } catch (error) {
+      if ((error as { code?: string })?.code === 'P2002') {
+        const concurrent = await this.prisma.chatChannel.findUnique({
+          where: { incidentId },
+        });
+        if (concurrent) {
+          return this.applyIncidentLifecycle(concurrent);
+        }
+      }
+      throw error;
+    }
   }
 
   async canWriteIncident(

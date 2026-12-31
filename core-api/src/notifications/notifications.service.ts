@@ -86,8 +86,33 @@ export class NotificationsService {
       data?: Record<string, string>;
     },
     excludeUserIds: string[] = [],
+    options: { positionMaxAgeHours?: number } = {},
   ): Promise<number> {
-    const positions = await this.prisma.positionUtilisateur.findMany();
+    const excludedIds = [
+      ...new Set(
+        excludeUserIds
+          .map((id) => id?.trim())
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
+    const excluded = new Set(excludedIds);
+    const where: {
+      utilisateurId?: { notIn: string[] };
+      derniereMiseAJour?: { gte: Date };
+    } = {};
+    if (excludedIds.length > 0) {
+      where.utilisateurId = { notIn: excludedIds };
+    }
+    if (options.positionMaxAgeHours) {
+      where.derniereMiseAJour = {
+        gte: new Date(
+          Date.now() - options.positionMaxAgeHours * 60 * 60 * 1000,
+        ),
+      };
+    }
+    const positions = Object.keys(where).length
+      ? await this.prisma.positionUtilisateur.findMany({ where })
+      : await this.prisma.positionUtilisateur.findMany();
 
     function distanceEnMetres(
       lat1: number,
@@ -108,7 +133,7 @@ export class NotificationsService {
     let nombreNotifies = 0;
 
     for (const pos of positions) {
-      if (excludeUserIds.includes(pos.utilisateurId)) continue;
+      if (excluded.has(pos.utilisateurId)) continue;
       if (
         distanceEnMetres(latitude, longitude, pos.latitude, pos.longitude) <=
         rayonMetres

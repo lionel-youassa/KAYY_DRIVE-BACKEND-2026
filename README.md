@@ -183,7 +183,7 @@ Une fois les images téléchargées et construites lors d'un lancement en ligne,
 - publie les ports sur `127.0.0.1` via le relais local `offline-proxy` (`scripts/offline-proxy.js`), seul composant dual-homé, dont la route par défaut est supprimée pour bloquer toute sortie externe ;
 - vérifie que toutes les images locales nécessaires sont déjà présentes avant de démarrer ;
 - désactive la vérification e-mail, le 2FA et le chat Gemini pour permettre un usage local complet ;
-- ne remplace pas Brevo, Google, Nominatim, Waze ni les tuiles CARTO : les tuiles de carte restent externes sauf cache local ou `--dart-define=TILE_URL=...` vers un serveur local ;
+- ne remplace pas Brevo, Google, Nominatim, Waze ni les tuiles OpenStreetMap : les tuiles de carte restent externes sauf cache local ou `--dart-define=TILE_URL=...` vers un serveur local ;
 - `-Offline` et `-Build` sont incompatibles ; préparez les images en ligne d'abord.
 
 Les options `-NoPull` / `--no-pull` évitent aussi les téléchargements, mais ne bloquent pas l'egress réseau ; utilisez `-Offline` / `--offline` pour un isolement réel.
@@ -324,7 +324,13 @@ flutter run -d chrome --web-port=55555 `
   --dart-define=STORAGE_URL=http://localhost:9000/kayydrive
 ```
 
-Sans `IA_URL`, `OSRM_URL` et `STORAGE_URL`, le frontend retombe sur les URLs Render publiques. Pour l'émulateur Android, remplacez `localhost` par l'adresse de l'hôte (`10.0.2.2`) dans ces quatre variables :
+En mode debug, `API_URL`, `IA_URL` et `OSRM_URL` pointent déjà sur `localhost` par défaut. La commande minimale pour le web est donc :
+
+```powershell
+flutter run -d chrome --web-port=55555 --dart-define=STORAGE_URL=http://localhost:9000/kayydrive
+```
+
+`STORAGE_URL` configure le stockage d'images ; sans cette variable, les fonctionnalités de stockage ne sont pas configurées. En mode release, `API_URL`, `IA_URL` et `OSRM_URL` pointent par défaut vers les services Render publics. Pour l'émulateur Android, remplacez `localhost` par l'adresse de l'hôte (`10.0.2.2`) dans ces quatre variables :
 
 ```powershell
 flutter run -d emulator-5554 `
@@ -348,7 +354,7 @@ flutter run -d chrome --web-port=55555 `
   --dart-define=TILE_URL=http://localhost:8081/{z}/{x}/{y}.png
 ```
 
-`TILE_URL` est optionnel : par défaut, le frontend utilise les tuiles CARTO externes.
+`TILE_URL` est optionnel : par défaut, le frontend utilise les tuiles OpenStreetMap externes.
 
 `API_URL` est une variable de compilation Flutter : elle se passe avec `--dart-define`, pas dans un fichier `.env`. Après modification, il faut relancer complètement `flutter run`, pas seulement un hot reload.
 

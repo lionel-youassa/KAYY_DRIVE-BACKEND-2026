@@ -6,6 +6,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
 import { PrismaModule } from '../prisma/prisma.module';
 import { StorageModule } from '../storage/storage.module';
 import { GeocodingModule } from '../geocoding/geocoding.module';
+import { ChatModule } from '../chat/chat.module';
 
 @Module({
   imports: [
@@ -14,6 +15,7 @@ import { GeocodingModule } from '../geocoding/geocoding.module';
     PrismaModule,
     StorageModule,
     GeocodingModule,
+    ChatModule,
   ],
   controllers: [IncidentsController],
   providers: [IncidentsService],
